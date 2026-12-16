@@ -38,8 +38,18 @@ if [ -n "${BUILD_COMMAND:-}" ]; then
 else build_args || exit 1; case "$FW" in
   flutter)
     . "$ROOT/scripts/build/flutter_sdk.sh"; flutter_sdk || fail
+    # If pubspec.yaml sets default-flavor for Android flavors without matching iOS Xcode schemes, remove it on iOS
+    if grep -q '^[[:space:]]*default-flavor:' pubspec.yaml 2>/dev/null; then
+      DF=$(awk -F: '/^[[:space:]]*default-flavor:/{gsub(/[[:space:]"'"'"']/,"",$2); print $2; exit}' pubspec.yaml)
+      if [ -n "$DF" ] && [ ! -f "ios/Runner.xcodeproj/xcshareddata/xcschemes/$DF.xcscheme" ]; then
+        sed -i.bak '/^[[:space:]]*default-flavor:/d' pubspec.yaml && rm -f pubspec.yaml.bak
+      fi
+    fi
     # Flutter only builds debug for the Simulator; it runs standalone there
-    q flutter pub get && q flutter build ios --simulator --debug ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} || fail
+    q flutter pub get || fail
+    [ -f l10n.yaml ] && { q flutter gen-l10n || fail; }
+    grep -q 'build_runner:' pubspec.yaml 2>/dev/null && { q dart run build_runner build --delete-conflicting-outputs || fail; }
+    q flutter build ios --simulator --debug ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} || fail
     OUT=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' | head -1) ;;
   expo)
     npm_install; q env CI=1 npx expo prebuild --platform ios --no-install || fail
