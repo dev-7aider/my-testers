@@ -30,19 +30,18 @@ beforeSettings { settings ->
         google()
     }
 }
-allprojects {
-    buildscript {
-        repositories {
+settingsEvaluated { settings ->
+    if (!settings.dependencyResolutionManagement.repositories.isEmpty()) {
+        settings.dependencyResolutionManagement.repositories {
             maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
             google()
         }
     }
-    repositories {
-        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-        google()
-    }
 }
 EOF
+    for gf in android/build.gradle android/settings.gradle; do
+      [ -f "$gf" ] && sed -i.bak 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' "$gf" && rm -f "$gf.bak"
+    done
     q flutter pub get || fail
     [ -f l10n.yaml ] && { q flutter gen-l10n || fail; }
     grep -q 'build_runner:' pubspec.yaml 2>/dev/null && { q dart run build_runner build --delete-conflicting-outputs || fail; }
