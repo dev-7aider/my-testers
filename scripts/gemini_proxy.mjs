@@ -296,7 +296,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function callGeminiWithRetry(model, geminiReq) {
   const url = `${UPSTREAM_BASE}/models/${encodeURIComponent(model)}:generateContent`;
-  const delays = [4000, 8000, 16000, 30000, 45000];
+  const delays = [5000, 10000, 20000, 35000, 50000, 62000, 62000, 62000];
 
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     let res;
@@ -330,6 +330,11 @@ async function callGeminiWithRetry(model, geminiReq) {
       if (retryAfter && !Number.isNaN(Number(retryAfter))) {
         waitMs = Math.max(waitMs, Number(retryAfter) * 1000);
       }
+      const delayMatch = rawText.match(/"retryDelay"\s*:\s*"(\d+)(?:\.\d+)?s"/);
+      if (delayMatch) {
+        waitMs = Math.max(waitMs, (Number(delayMatch[1]) + 2) * 1000);
+      }
+      waitMs += Math.floor(Math.random() * 3500);
       console.error(
         `[gemini-proxy] Gemini HTTP ${res.status} on attempt ${attempt + 1}, waiting ${Math.round(waitMs / 1000)}s...`
       );
