@@ -21,6 +21,7 @@ if [ -n "${BUILD_COMMAND:-}" ]; then
 else build_args || exit 1; case "$FW" in
   flutter)
     . "$ROOT/scripts/build/flutter_sdk.sh"; flutter_sdk || fail
+    [ -f android/gradle.properties ] && sed -i.bak '/^[[:space:]]*org\.gradle\.java\.home=/d' android/gradle.properties && rm -f android/gradle.properties.bak
     q flutter pub get || fail
     [ -f l10n.yaml ] && { q flutter gen-l10n || fail; }
     grep -q 'build_runner:' pubspec.yaml 2>/dev/null && { q dart run build_runner build --delete-conflicting-outputs || fail; }
