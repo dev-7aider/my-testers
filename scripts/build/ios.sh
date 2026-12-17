@@ -49,6 +49,7 @@ else build_args || exit 1; case "$FW" in
     q flutter pub get || fail
     [ -f l10n.yaml ] && { q flutter gen-l10n || fail; }
     grep -q 'build_runner:' pubspec.yaml 2>/dev/null && { q dart run build_runner build --delete-conflicting-outputs || fail; }
+    rm -f ios/Podfile.lock
     q flutter build ios --simulator --debug ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} || fail
     OUT=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' | head -1) ;;
   expo)
