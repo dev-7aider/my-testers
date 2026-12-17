@@ -22,6 +22,27 @@ else build_args || exit 1; case "$FW" in
   flutter)
     . "$ROOT/scripts/build/flutter_sdk.sh"; flutter_sdk || fail
     [ -f android/gradle.properties ] && sed -i.bak '/^[[:space:]]*org\.gradle\.java\.home=/d' android/gradle.properties && rm -f android/gradle.properties.bak
+    mkdir -p "$HOME/.gradle/init.d"
+    cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'EOF'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        google()
+    }
+}
+allprojects {
+    buildscript {
+        repositories {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+            google()
+        }
+    }
+    repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        google()
+    }
+}
+EOF
     q flutter pub get || fail
     [ -f l10n.yaml ] && { q flutter gen-l10n || fail; }
     grep -q 'build_runner:' pubspec.yaml 2>/dev/null && { q dart run build_runner build --delete-conflicting-outputs || fail; }
