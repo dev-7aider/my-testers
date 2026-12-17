@@ -25,7 +25,7 @@ if [ "$_USE_GEMINI_PROXY" = true ]; then
   fi
   case "${MODEL:-}" in
     "" | sonnet | opus | haiku | default)
-      MODEL="gemini-2.5-flash" ;;
+      MODEL="gemini-3.5-flash-lite" ;;
   esac
   MODEL="${MODEL#models/}"
   MODEL="${MODEL#google/}"

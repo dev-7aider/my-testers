@@ -21,8 +21,9 @@ const UPSTREAM_BASE = (
   process.env.GEMINI_API_BASE ||
   'https://generativelanguage.googleapis.com/v1beta'
 ).replace(/\/+$/, '');
-const DEFAULT_MODEL = (process.env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash')
-  .replace(/^(models|google)\//, '');
+const DEFAULT_MODEL = (
+  process.env.GEMINI_DEFAULT_MODEL || 'gemini-3.5-flash-lite'
+).replace(/^(models|google)\//, '');
 
 if (!API_KEY) {
   console.error('[gemini-proxy] Missing GEMINI_API_KEY / LLM_API_KEY');
@@ -294,11 +295,76 @@ function convertAnthropicToGemini(body) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function callGeminiWithRetry(model, geminiReq) {
-  const url = `${UPSTREAM_BASE}/models/${encodeURIComponent(model)}:generateContent`;
+let cachedFallbackModel = null;
+
+async function discoverAvailableGeminiModel(failedModel) {
+  if (cachedFallbackModel && cachedFallbackModel !== failedModel) {
+    return cachedFallbackModel;
+  }
+  try {
+    const res = await fetch(`${UPSTREAM_BASE}/models?pageSize=100`, {
+      headers: { 'x-goog-api-key': API_KEY },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const candidates = (data.models || [])
+      .filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent') &&
+          m.name &&
+          !m.name.includes('embedding') &&
+          !m.name.includes('imagen') &&
+          !m.name.includes('veo') &&
+          !m.name.includes('tts') &&
+          !m.name.includes('audio') &&
+          !m.name.includes('aqa')
+      )
+      .map((m) => m.name.replace(/^models\//, ''))
+      .filter((name) => name !== failedModel);
+
+    const preferredOrder = [
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-pro',
+      'gemini-3-pro',
+      'gemini-2.5-pro',
+    ];
+    for (const pref of preferredOrder) {
+      const exact = candidates.find((c) => c === pref);
+      if (exact) {
+        cachedFallbackModel = exact;
+        console.error(`[gemini-proxy] Auto-selected available model: ${exact}`);
+        return exact;
+      }
+      const prefix = candidates.find((c) => c.startsWith(pref));
+      if (prefix) {
+        cachedFallbackModel = prefix;
+        console.error(`[gemini-proxy] Auto-selected available model: ${prefix}`);
+        return prefix;
+      }
+    }
+    const anyGemini = candidates.find((c) => c.startsWith('gemini-'));
+    if (anyGemini) {
+      cachedFallbackModel = anyGemini;
+      console.error(`[gemini-proxy] Auto-selected available model: ${anyGemini}`);
+      return anyGemini;
+    }
+  } catch (e) {
+    console.error('[gemini-proxy] Model discovery error:', e.message);
+  }
+  return null;
+}
+
+async function callGeminiWithRetry(initialModel, geminiReq) {
+  let model = cachedFallbackModel || initialModel;
   const delays = [5000, 10000, 20000, 35000, 50000, 62000, 62000, 62000];
+  let triedModelFallback = false;
 
   for (let attempt = 0; attempt <= delays.length; attempt++) {
+    const url = `${UPSTREAM_BASE}/models/${encodeURIComponent(model)}:generateContent`;
     let res;
     try {
       res = await fetch(url, {
@@ -321,6 +387,32 @@ async function callGeminiWithRetry(model, geminiReq) {
     const rawText = await res.text();
     if (res.ok) {
       return JSON.parse(rawText);
+    }
+
+    if (res.status === 404 && !triedModelFallback) {
+      triedModelFallback = true;
+      const hintMatch = rawText.match(/models\/(gemini-[a-zA-Z0-9._-]+)/g);
+      let nextModel = null;
+      if (hintMatch) {
+        for (const h of hintMatch) {
+          const cleanHint = h.replace(/^models\//, '');
+          if (cleanHint !== model) {
+            nextModel = cleanHint;
+            break;
+          }
+        }
+      }
+      const discovered = await discoverAvailableGeminiModel(model);
+      nextModel = discovered || nextModel;
+      if (nextModel && nextModel !== model) {
+        console.error(
+          `[gemini-proxy] Model ${model} returned 404; switching automatically to ${nextModel}`
+        );
+        cachedFallbackModel = nextModel;
+        model = nextModel;
+        attempt--;
+        continue;
+      }
     }
 
     const retryable = res.status === 429 || res.status >= 500;
